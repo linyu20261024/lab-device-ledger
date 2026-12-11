@@ -1,0 +1,190 @@
+import React, { useMemo } from 'react';
+import { Copy, Plus, Server } from 'lucide-react';
+import { DeviceFormValues, DeviceRecord, PRESET_SLOT_IDS } from '../types/device';
+
+interface ChassisSlotViewProps {
+  devices: DeviceRecord[];
+  onEditDevice: (device: DeviceRecord) => void;
+  onAddSlotOnChassis: (prefill: Partial<DeviceFormValues>) => void;
+  onCopyText: (text: string, label: string) => void;
+}
+
+interface ChassisGroup {
+  ip: string;
+  aliases: string[];
+  username: string;
+  password: string;
+  slotMap: Map<string, DeviceRecord[]>;
+  allSlots: string[];
+  totalBoards: number;
+}
+
+export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
+  devices,
+  onEditDevice,
+  onAddSlotOnChassis,
+  onCopyText,
+}) => {
+  const groups = useMemo<ChassisGroup[]>(() => {
+    const byIp = new Map<string, DeviceRecord[]>();
+    for (const dev of devices) {
+      const key = dev.ip.trim();
+      const existing = byIp.get(key) || [];
+      existing.push(dev);
+      byIp.set(key, existing);
+    }
+
+    const result: ChassisGroup[] = [];
+    for (const [ip, list] of byIp.entries()) {
+      const aliases = Array.from(
+        new Set(list.map((d) => d.alias.trim()).filter(Boolean))
+      );
+      const sortedByTime = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+      const latest = sortedByTime[0];
+
+      const slotMap = new Map<string, DeviceRecord[]>();
+      const extraSlots: string[] = [];
+      for (const dev of list) {
+        const s = dev.slotId.trim();
+        const curr = slotMap.get(s) || [];
+        curr.push(dev);
+        slotMap.set(s, curr);
+        if (!PRESET_SLOT_IDS.includes(s as (typeof PRESET_SLOT_IDS)[number]) && !extraSlots.includes(s)) {
+          extraSlots.push(s);
+        }
+      }
+
+      result.push({
+        ip,
+        aliases,
+        username: latest?.username || '',
+        password: latest?.password || '',
+        slotMap,
+        allSlots: [...PRESET_SLOT_IDS, ...extraSlots],
+        totalBoards: list.length,
+      });
+    }
+
+    return result.sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+  }, [devices]);
+
+  if (groups.length === 0) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+        <p className="text-sm text-slate-600">当前筛选条件下没有可展示的机框槽位。</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {groups.map((group) => (
+        <section
+          key={group.ip}
+          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <Server className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <h3 className="text-base font-semibold text-slate-900 truncate">
+                    {group.aliases.length > 0 ? group.aliases.join(' / ') : '未命名设备'}
+                  </h3>
+                  <span className="text-xs text-slate-400" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onCopyText(group.ip, '设备IP')}
+                    className="inline-flex items-center gap-1 font-mono text-sm font-semibold text-blue-700 hover:text-blue-800 tabular-nums cursor-pointer"
+                  >
+                    <span>{group.ip}</span>
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  已配置 {group.totalBoards} 块单板 · 登录账号 {group.username || '未设置'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                onAddSlotOnChassis({
+                  alias: group.aliases[0] || '',
+                  ip: group.ip,
+                  username: group.username,
+                  password: group.password,
+                })
+              }
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>新增该机框槽位</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-9 gap-2.5">
+            {group.allSlots.map((slot) => {
+              const occupied = group.slotMap.get(slot);
+              if (occupied && occupied.length > 0) {
+                const primary = occupied[0];
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => onEditDevice(primary)}
+                    className="min-h-[68px] p-2.5 rounded-lg border border-blue-200 bg-blue-50/50 hover:bg-blue-50 text-left flex flex-col justify-between transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                        {slot}
+                      </span>
+                      {occupied.length > 1 && (
+                        <span className="text-[10px] font-medium text-amber-700 tabular-nums">
+                          {occupied.length}条
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className="font-mono text-xs font-medium text-slate-900 truncate mt-1"
+                      title={primary.moduleType}
+                    >
+                      {primary.moduleType}
+                    </span>
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  onClick={() =>
+                    onAddSlotOnChassis({
+                      alias: group.aliases[0] || '',
+                      ip: group.ip,
+                      username: group.username,
+                      password: group.password,
+                      slotId: slot,
+                    })
+                  }
+                  className="min-h-[68px] p-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/40 hover:border-blue-300 hover:bg-white text-left flex flex-col justify-between transition-colors group cursor-pointer"
+                >
+                  <span className="font-mono text-xs font-medium text-slate-400 group-hover:text-blue-700 tabular-nums">
+                    {slot}
+                  </span>
+                  <span className="text-[11px] text-slate-400 group-hover:text-blue-600">
+                    + 录入
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+};

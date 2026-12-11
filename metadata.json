@@ -1,0 +1,6 @@
+{
+  "name": "实验室设备台账",
+  "description": "支持设备别名、IP、登录凭据、预置槽位ID与单板类型管理，具备输入记忆提示、多维筛选、本地持久化及 Excel 模板导入导出能力的 PC/移动端设备管理工具。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
