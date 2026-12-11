@@ -6,6 +6,7 @@ import {
   Filter,
   HardDrive,
   History,
+  Layers,
   LayoutGrid,
   ListFilter,
   Plus,
@@ -16,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChassisSlotView } from './components/ChassisSlotView';
-import { DeviceFormModal } from './components/DeviceFormModal';
+import { DeviceFormModal, ModalEntryMode } from './components/DeviceFormModal';
 import {
   DeviceTableAndCards,
   SortDirection,
@@ -67,6 +68,7 @@ export default function App() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [modalInitialMode, setModalInitialMode] = useState<ModalEntryMode>('single');
   const [editingDevice, setEditingDevice] = useState<DeviceRecord | null>(null);
   const [formPrefill, setFormPrefill] = useState<Partial<DeviceFormValues> | null>(null);
 
@@ -184,15 +186,20 @@ export default function App() {
     }
   };
 
-  const handleOpenAddModal = (prefill?: Partial<DeviceFormValues>) => {
+  const handleOpenAddModal = (
+    prefill?: Partial<DeviceFormValues>,
+    mode: ModalEntryMode = 'single'
+  ) => {
     setEditingDevice(null);
     setFormPrefill(prefill || null);
+    setModalInitialMode(mode);
     setIsFormOpen(true);
   };
 
   const handleOpenEditModal = (device: DeviceRecord) => {
     setEditingDevice(device);
     setFormPrefill(null);
+    setModalInitialMode('single');
     setIsFormOpen(true);
   };
 
@@ -215,6 +222,74 @@ export default function App() {
     }
 
     setMemory((prev) => recordEntryToMemory(prev, values, now));
+    setIsFormOpen(false);
+    setEditingDevice(null);
+    setFormPrefill(null);
+  };
+
+  const handleSaveBatch = (
+    chassisBase: { alias: string; ip: string; username: string; password: string },
+    slots: Array<{ slotId: string; moduleType: string; notes: string }>,
+    includeEmptySlots: boolean
+  ) => {
+    const now = Date.now();
+    const targetSlots = slots
+      .filter((s) => includeEmptySlots || s.moduleType.trim())
+      .map((s) => ({
+        alias: chassisBase.alias,
+        ip: chassisBase.ip,
+        username: chassisBase.username,
+        password: chassisBase.password,
+        slotId: s.slotId,
+        moduleType: s.moduleType.trim() || '空槽位',
+        notes: s.notes.trim(),
+      }));
+
+    let added = 0;
+    let updated = 0;
+
+    setDevices((prev) => {
+      const next = [...prev];
+      for (const row of targetSlots) {
+        const matchIdx = next.findIndex(
+          (d) => d.ip.trim() === row.ip.trim() && d.slotId.trim() === row.slotId.trim()
+        );
+        if (matchIdx >= 0) {
+          next[matchIdx] = {
+            ...next[matchIdx],
+            ...row,
+            updatedAt: now,
+          };
+          updated++;
+        } else {
+          next.unshift({
+            id: generateId(),
+            ...row,
+            createdAt: now,
+            updatedAt: now,
+          });
+          added++;
+        }
+      }
+      return next;
+    });
+
+    setMemory((prev) => {
+      let nextMem = prev;
+      for (const row of targetSlots) {
+        nextMem = recordEntryToMemory(
+          nextMem,
+          {
+            ...row,
+            moduleType: row.moduleType === '空槽位' ? '' : row.moduleType,
+          },
+          now
+        );
+      }
+      return nextMem;
+    });
+
+    showToast(`整机框保存成功：新增 ${added} 槽位，更新 ${updated} 槽位`);
     setIsFormOpen(false);
     setEditingDevice(null);
     setFormPrefill(null);
@@ -608,14 +683,22 @@ export default function App() {
                     您可以直接新增单条设备记录（自动记忆所有字段），或下载标准 Excel 模板批量导入。所有数据均保存在当前设备本地。
                   </p>
                 </div>
-                <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
-                    onClick={() => handleOpenAddModal()}
+                    onClick={() => handleOpenAddModal(undefined, 'batch')}
                     className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg bg-blue-700 text-sm font-semibold text-white hover:bg-blue-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
+                    <Layers className="w-4 h-4" />
+                    <span>整机框 17 槽位批量录入</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddModal(undefined, 'single')}
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
                     <Plus className="w-4 h-4" />
-                    <span>录入第一台设备</span>
+                    <span>单槽位录入</span>
                   </button>
                   <button
                     type="button"
@@ -674,7 +757,8 @@ export default function App() {
           <ChassisSlotView
             devices={filteredDevices}
             onEditDevice={handleOpenEditModal}
-            onAddSlotOnChassis={(prefill) => handleOpenAddModal(prefill)}
+            onAddSlotOnChassis={(prefill) => handleOpenAddModal(prefill, 'single')}
+            onBatchEditChassis={(prefill) => handleOpenAddModal(prefill, 'batch')}
             onCopyText={handleCopyText}
           />
         )}
@@ -787,6 +871,7 @@ export default function App() {
         isOpen={isFormOpen}
         editingDevice={editingDevice}
         prefill={formPrefill}
+        initialMode={modalInitialMode}
         existingDevices={devices}
         memory={memory}
         onClose={() => {
@@ -795,6 +880,7 @@ export default function App() {
           setFormPrefill(null);
         }}
         onSave={handleSaveDevice}
+        onSaveBatch={handleSaveBatch}
         onSwitchToEdit={(target) => {
           setEditingDevice(target);
           setFormPrefill(null);

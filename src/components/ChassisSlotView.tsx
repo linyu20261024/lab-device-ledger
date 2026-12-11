@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
-import { Copy, Plus, Server } from 'lucide-react';
+import { Copy, Layers, Plus, Server } from 'lucide-react';
 import { DeviceFormValues, DeviceRecord, PRESET_SLOT_IDS } from '../types/device';
 
 interface ChassisSlotViewProps {
   devices: DeviceRecord[];
   onEditDevice: (device: DeviceRecord) => void;
   onAddSlotOnChassis: (prefill: Partial<DeviceFormValues>) => void;
+  onBatchEditChassis: (prefill: Partial<DeviceFormValues>) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -16,13 +17,14 @@ interface ChassisGroup {
   password: string;
   slotMap: Map<string, DeviceRecord[]>;
   allSlots: string[];
-  totalBoards: number;
+  totalConfiguredBoards: number;
 }
 
 export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
   devices,
   onEditDevice,
   onAddSlotOnChassis,
+  onBatchEditChassis,
   onCopyText,
 }) => {
   const groups = useMemo<ChassisGroup[]>(() => {
@@ -44,12 +46,20 @@ export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
 
       const slotMap = new Map<string, DeviceRecord[]>();
       const extraSlots: string[] = [];
+      let totalConfiguredBoards = 0;
+
       for (const dev of list) {
         const s = dev.slotId.trim();
         const curr = slotMap.get(s) || [];
         curr.push(dev);
         slotMap.set(s, curr);
-        if (!PRESET_SLOT_IDS.includes(s as (typeof PRESET_SLOT_IDS)[number]) && !extraSlots.includes(s)) {
+        if (dev.moduleType && dev.moduleType !== '空槽位') {
+          totalConfiguredBoards++;
+        }
+        if (
+          !PRESET_SLOT_IDS.includes(s as (typeof PRESET_SLOT_IDS)[number]) &&
+          !extraSlots.includes(s)
+        ) {
           extraSlots.push(s);
         }
       }
@@ -61,7 +71,7 @@ export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
         password: latest?.password || '',
         slotMap,
         allSlots: [...PRESET_SLOT_IDS, ...extraSlots],
-        totalBoards: list.length,
+        totalConfiguredBoards,
       });
     }
 
@@ -104,26 +114,44 @@ export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
                   </button>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  已配置 {group.totalBoards} 块单板 · 登录账号 {group.username || '未设置'}
+                  已配单板 {group.totalConfiguredBoards} 块 · 登录账号 {group.username || '未设置'}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onAddSlotOnChassis({
-                  alias: group.aliases[0] || '',
-                  ip: group.ip,
-                  username: group.username,
-                  password: group.password,
-                })
-              }
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>新增该机框槽位</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onBatchEditChassis({
+                    alias: group.aliases[0] || '',
+                    ip: group.ip,
+                    username: group.username,
+                    password: group.password,
+                  })
+                }
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>批量配置 17 槽位</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAddSlotOnChassis({
+                    alias: group.aliases[0] || '',
+                    ip: group.ip,
+                    username: group.username,
+                    password: group.password,
+                  })
+                }
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>单槽位录入</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-9 gap-2.5">
@@ -131,15 +159,24 @@ export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
               const occupied = group.slotMap.get(slot);
               if (occupied && occupied.length > 0) {
                 const primary = occupied[0];
+                const isEmptyPlaceholder = primary.moduleType === '空槽位';
                 return (
                   <button
                     key={slot}
                     type="button"
                     onClick={() => onEditDevice(primary)}
-                    className="min-h-[68px] p-2.5 rounded-lg border border-blue-200 bg-blue-50/50 hover:bg-blue-50 text-left flex flex-col justify-between transition-colors cursor-pointer"
+                    className={`min-h-[68px] p-2.5 rounded-lg border text-left flex flex-col justify-between transition-colors cursor-pointer ${
+                      isEmptyPlaceholder
+                        ? 'border-slate-200 bg-slate-50 hover:border-blue-300'
+                        : 'border-blue-200 bg-blue-50/50 hover:bg-blue-50'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                      <span
+                        className={`font-mono text-xs font-semibold tabular-nums ${
+                          isEmptyPlaceholder ? 'text-slate-500' : 'text-blue-700'
+                        }`}
+                      >
                         {slot}
                       </span>
                       {occupied.length > 1 && (
@@ -149,7 +186,9 @@ export const ChassisSlotView: React.FC<ChassisSlotViewProps> = ({
                       )}
                     </div>
                     <span
-                      className="font-mono text-xs font-medium text-slate-900 truncate mt-1"
+                      className={`font-mono text-xs font-medium truncate mt-1 ${
+                        isEmptyPlaceholder ? 'text-slate-400 font-sans' : 'text-slate-900'
+                      }`}
                       title={primary.moduleType}
                     >
                       {primary.moduleType}

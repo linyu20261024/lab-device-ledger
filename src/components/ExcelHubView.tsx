@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CalendarCheck2,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -35,6 +36,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
   const [parseResult, setParseResult] = useState<ExcelParseResult | null>(null);
   const [parseError, setParseError] = useState<string>('');
   const [importMode, setImportMode] = useState<'upsert' | 'append'>('upsert');
+  const [skipEmptyModuleRows, setSkipEmptyModuleRows] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const handleFileSelected = async (file: File) => {
@@ -53,14 +55,31 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
     }
   };
 
+  const rowsReadyToImport = useMemo(() => {
+    if (!parseResult) return [];
+    return parseResult.rows
+      .filter((r) => r.errors.length === 0)
+      .filter((r) => !(skipEmptyModuleRows && !r.data.moduleType.trim()))
+      .map((r) => ({
+        ...r.data,
+        moduleType: r.data.moduleType.trim() || '空槽位',
+      }));
+  }, [parseResult, skipEmptyModuleRows]);
+
+  const emptyModuleRowCount = useMemo(() => {
+    if (!parseResult) return 0;
+    return parseResult.rows.filter(
+      (r) => r.errors.length === 0 && !r.data.moduleType.trim()
+    ).length;
+  }, [parseResult]);
+
   const handleConfirmImport = () => {
     if (!parseResult) return;
-    const validRows = parseResult.rows.filter((r) => r.errors.length === 0).map((r) => r.data);
-    if (validRows.length === 0) {
-      setParseError('没有可通过校验的数据行，请修正缺失字段后重新上传。');
+    if (rowsReadyToImport.length === 0) {
+      setParseError('没有可导入的数据行，请检查必填字段（设备IP、槽位ID）或取消跳过空单板行。');
       return;
     }
-    const { added, updated } = onImportRows(validRows, importMode);
+    const { added, updated } = onImportRows(rowsReadyToImport, importMode);
     setParseResult(null);
     onNotify(`Excel 导入成功：新增 ${added} 条，更新 ${updated} 条，字段已加入输入记忆`);
   };
@@ -105,21 +124,21 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <FileSpreadsheet className="w-4 h-4 text-blue-700" />
-              <span>01. 下载标准录入模板</span>
+              <span>01. 下载 17 槽位标准录入模板</span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              模板包含「设备信息录入」表头与示例行，以及「填写说明与预置槽位」工作表（含全部 {PRESET_SLOT_IDS.length} 个预置槽位 ID）。
+              模板已为设备预置完整 <span className="font-mono font-medium">{PRESET_SLOT_IDS.length}</span> 个槽位（<span className="font-mono">1-1</span> 至 <span className="font-mono">1-50</span>），新增设备可直接复制整组 17 行修改 IP 与别名。
             </p>
-            <div className="pt-1 text-[11px] text-slate-500 font-mono leading-relaxed">
-              字段：设备别名 · 设备IP · 登录用户名 · 登录密码 · 槽位ID · 单板类型(module-type) · 备注
-            </div>
+            <p className="text-[11px] text-blue-800 bg-blue-50/70 border border-blue-100 rounded-lg px-2.5 py-2 leading-relaxed">
+              防日历转换保护：模板已将「槽位ID」与「密码」列锁定为纯文本格式，避免 Excel 自动将 <span className="font-mono">1-1</span> 改为「1月1日」。
+            </p>
           </div>
 
           <button
             type="button"
             onClick={() => {
               downloadExcelTemplate();
-              onNotify('已下载《实验室设备录入模板.xlsx》');
+              onNotify('已下载《实验室设备录入模板.xlsx》（含全套17预置槽位与文本锁）');
             }}
             className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 transition-colors cursor-pointer"
           >
@@ -142,9 +161,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
             if (file) handleFileSelected(file);
           }}
           className={`rounded-xl border p-5 flex flex-col justify-between space-y-4 transition-colors ${
-            isDragging
-              ? 'border-blue-500 bg-blue-50/50'
-              : 'border-slate-200 bg-white'
+            isDragging ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-white'
           }`}
         >
           <div className="space-y-2">
@@ -153,7 +170,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
               <span>02. 上传 Excel 批量录入</span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              支持 <span className="font-mono">.xlsx / .xls / .csv</span>。上传后先在本地预览校验结果，确认后再写入浏览器本地存储并同步记忆词库。
+              支持 <span className="font-mono">.xlsx / .xls / .csv</span>。即使自建表格中的 <span className="font-mono">1-1</span> 已被 Excel 误转为「1月1日 / 2026-01-01」日期，导入时也会自动智能还原为 <span className="font-mono">1-1</span> 槽位格式。
             </p>
           </div>
 
@@ -187,7 +204,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
               <span>03. 导出 Excel 与本地备份</span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              所有数据仅保存在当前设备本地。建议定期导出 Excel 台账或 JSON 备份文件，方便跨 PC / 手机迁移。
+              导出文件同样对槽位列锁定纯文本格式，方便再次修改后回传导入；并提供 JSON 全量备份用于跨 PC / 手机迁移。
             </p>
           </div>
 
@@ -262,17 +279,43 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
       {/* Import Preview Panel */}
       {parseResult && (
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
-            <div>
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
+            <div className="space-y-1">
               <h3 className="text-sm font-bold text-slate-900">
                 导入预览（工作表：{parseResult.sheetName}）
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                共读取 {parseResult.rows.length} 行 · 有效 {parseResult.validCount} 行 · 异常 {parseResult.errorCount} 行
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 tabular-nums">
+                <span>共读取 {parseResult.rows.length} 行</span>
+                <span aria-hidden="true">·</span>
+                <span>有效 {parseResult.validCount} 行</span>
+                <span aria-hidden="true">·</span>
+                <span>异常 {parseResult.errorCount} 行</span>
+                {parseResult.recoveredSlotCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-blue-700 font-medium">
+                      <CalendarCheck2 className="w-3.5 h-3.5" />
+                      已自动还原 {parseResult.recoveredSlotCount} 个被 Excel 转为日期的槽位
+                    </span>
+                  </>
+                )}
+              </div>
+              {emptyModuleRowCount > 0 && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipEmptyModuleRows}
+                    onChange={(e) => setSkipEmptyModuleRows(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span>
+                    跳过「单板类型」为空的预置行（共 {emptyModuleRowCount} 行；不勾选则记为「空槽位」保留全套槽位）
+                  </span>
+                </label>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
                 <button
                   type="button"
@@ -308,10 +351,10 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmImport}
-                disabled={parseResult.validCount === 0}
+                disabled={rowsReadyToImport.length === 0}
                 className="min-h-[38px] px-4 rounded-lg bg-blue-700 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-40 cursor-pointer"
               >
-                确认导入 ({parseResult.validCount} 条)
+                确认导入 ({rowsReadyToImport.length} 条)
               </button>
             </div>
           </div>
@@ -333,17 +376,30 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {parseResult.rows.map((row) => {
                   const hasError = row.errors.length > 0;
+                  const isSkipped =
+                    !hasError && skipEmptyModuleRows && !row.data.moduleType.trim();
                   return (
-                    <tr key={row.rowNumber} className={hasError ? 'bg-red-50/50' : 'hover:bg-slate-50'}>
+                    <tr
+                      key={row.rowNumber}
+                      className={
+                        hasError
+                          ? 'bg-red-50/50'
+                          : isSkipped
+                          ? 'bg-slate-50/60 opacity-55'
+                          : 'hover:bg-slate-50'
+                      }
+                    >
                       <td className="py-2.5 px-3 font-mono text-slate-500 tabular-nums">
                         #{row.rowNumber}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         {hasError ? (
                           <span className="inline-flex items-center gap-1 text-red-700 font-medium">
                             <AlertCircle className="w-3.5 h-3.5" />
                             {row.errors.join('、')}
                           </span>
+                        ) : isSkipped ? (
+                          <span className="text-slate-500">已跳过（空单板）</span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -353,11 +409,18 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-slate-800">{row.data.alias || '-'}</td>
                       <td className="py-2.5 px-3 font-mono text-slate-900">{row.data.ip || '-'}</td>
-                      <td className="py-2.5 px-3 font-mono text-blue-700 font-medium">
-                        {row.data.slotId || '-'}
+                      <td className="py-2.5 px-3 font-mono text-blue-700 font-medium whitespace-nowrap">
+                        <span>{row.data.slotId || '-'}</span>
+                        {row.slotRecoveredFromDate && (
+                          <span className="ml-1.5 text-[10px] font-sans text-blue-600">
+                            (日期还原)
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-800">
-                        {row.data.moduleType || '-'}
+                        {row.data.moduleType || (
+                          <span className="text-slate-400 font-sans">空槽位</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-700">
                         {row.data.username || '-'}
