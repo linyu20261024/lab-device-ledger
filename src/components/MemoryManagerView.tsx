@@ -20,6 +20,7 @@ const FIELD_META: Array<{ key: MemoryFieldKey; label: string; mono?: boolean; pl
   { key: 'ip', label: '设备IP记忆', mono: true, placeholder: '添加常用设备IP' },
   { key: 'username', label: '登录用户名记忆', mono: true, placeholder: '添加常用用户名' },
   { key: 'password', label: '登录密码记忆', mono: true, placeholder: '添加常用密码' },
+  { key: 'rackLocation', label: '机架位置（机架/槽位）记忆', placeholder: '添加常用机架位置（如 A03机柜-U12）' },
   { key: 'moduleType', label: '单板类型 (module-type)', mono: true, placeholder: '添加常用单板型号' },
   { key: 'slotId', label: '自定义槽位ID记忆', mono: true, placeholder: '添加额外槽位ID' },
 ];
@@ -119,6 +120,7 @@ export const MemoryManagerView: React.FC<MemoryManagerViewProps> = ({
                   </div>
                   <div className="text-xs text-slate-500 truncate mt-0.5">
                     {profile.alias || '未命名'} · 账号 {profile.username || '-'}
+                    {profile.rackLocation ? ` · 机架 ${profile.rackLocation}` : ''}
                   </div>
                 </div>
                 <button

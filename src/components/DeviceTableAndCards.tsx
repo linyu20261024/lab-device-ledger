@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { DeviceRecord } from '../types/device';
 
-export type SortField = 'alias' | 'ip' | 'slotId' | 'moduleType' | 'updatedAt';
+export type SortField = 'alias' | 'ip' | 'rackLocation' | 'slotId' | 'moduleType' | 'updatedAt';
 export type SortDirection = 'asc' | 'desc';
 
 interface DeviceTableAndCardsProps {
@@ -93,6 +93,7 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
               <tr className="border-b border-slate-200 bg-slate-50/80">
                 <th className="py-3 px-4">{renderSortHeader('alias', '设备别名')}</th>
                 <th className="py-3 px-4">{renderSortHeader('ip', '设备IP')}</th>
+                <th className="py-3 px-4">{renderSortHeader('rackLocation', '机架位置')}</th>
                 <th className="py-3 px-4">{renderSortHeader('slotId', '槽位ID')}</th>
                 <th className="py-3 px-4">{renderSortHeader('moduleType', '单板类型 (module-type)')}</th>
                 <th className="py-3 px-4 text-xs font-semibold text-slate-600 whitespace-nowrap">
@@ -136,6 +137,15 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                             <Copy className="w-3.5 h-3.5" />
                           )}
                         </button>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-4 align-middle">
+                      <div
+                        className="text-xs sm:text-sm text-slate-700 max-w-[160px] truncate"
+                        title={device.rackLocation || ''}
+                      >
+                        {device.rackLocation || <span className="text-slate-400">-</span>}
                       </div>
                     </td>
 
@@ -296,6 +306,10 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
 
               <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
                 <div className="min-w-0 font-mono text-xs text-slate-700 space-y-0.5">
+                  <div className="truncate font-sans">
+                    <span className="text-slate-400 mr-1.5">机架:</span>
+                    <span className="text-slate-800">{device.rackLocation || '-'}</span>
+                  </div>
                   <div className="truncate">
                     <span className="text-slate-400 font-sans mr-1.5">账号:</span>
                     <span className="text-slate-900 font-medium">{device.username || '-'}</span>

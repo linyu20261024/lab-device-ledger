@@ -38,7 +38,13 @@ interface DeviceFormModalProps {
   onClose: () => void;
   onSave: (values: DeviceFormValues, editingId?: string, syncChassis?: boolean) => void;
   onSaveBatch: (
-    chassisBase: { alias: string; ip: string; username: string; password: string },
+    chassisBase: {
+      alias: string;
+      ip: string;
+      username: string;
+      password: string;
+      rackLocation: string;
+    },
     slots: BatchSlotDraft[],
     includeEmptySlots: boolean
   ) => void;
@@ -51,6 +57,7 @@ const DEFAULT_FORM: DeviceFormValues = {
   ip: '',
   username: '',
   password: '',
+  rackLocation: '',
   slotId: '',
   moduleType: '',
   notes: '',
@@ -123,6 +130,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         ip: editingDevice.ip,
         username: editingDevice.username,
         password: editingDevice.password,
+        rackLocation: editingDevice.rackLocation || '',
         slotId: editingDevice.slotId,
         moduleType: editingDevice.moduleType,
         notes: editingDevice.notes || '',
@@ -169,7 +177,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       (item) =>
         item.ip.toLowerCase().includes(q) ||
         item.alias.toLowerCase().includes(q) ||
-        item.username.toLowerCase().includes(q)
+        item.username.toLowerCase().includes(q) ||
+        item.rackLocation.toLowerCase().includes(q)
     );
   }, [chassisLookupList, presetSearch]);
 
@@ -186,6 +195,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       ip: preset.ip,
       username: preset.username || prev.username,
       password: preset.password || prev.password,
+      rackLocation: preset.rackLocation || prev.rackLocation || '',
     }));
     if (entryMode === 'batch') {
       populateBatchFromIp(preset.ip);
@@ -220,6 +230,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           ip,
           username: form.username.trim(),
           password: form.password,
+          rackLocation: form.rackLocation?.trim() || '',
         },
         batchSlots,
         includeEmptySlots
@@ -245,6 +256,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         ip,
         username: form.username.trim(),
         password: form.password,
+        rackLocation: form.rackLocation?.trim() || '',
         slotId,
         moduleType,
         notes: form.notes?.trim() || '',
@@ -400,6 +412,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                         </div>
                         <div className="flex items-center gap-2 shrink-0 text-[11px] text-slate-500 tabular-nums">
                           <span>
+                            {preset.rackLocation ? `${preset.rackLocation} · ` : ''}
                             账号 {preset.username || '未设'} ·{' '}
                             {preset.inLedger ? `台账 ${preset.slotCount}槽位` : '历史记忆'}
                           </span>
@@ -464,6 +477,16 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             />
           </div>
 
+          <SmartMemoryInput
+            id="field-rack-location"
+            label="机架位置（机架/槽位，全框共用，可先留空）"
+            value={form.rackLocation || ''}
+            onChange={(val) => setForm((p) => ({ ...p, rackLocation: val }))}
+            suggestions={memory.rackLocation}
+            onRemoveMemory={(val) => onRemoveMemoryValue('rackLocation', val)}
+            placeholder="可先留空，后续补充（如 A03机柜-U12）"
+          />
+
           {/* Whole-chassis auto-sync toggle when editing an existing slot on a multi-slot IP */}
           {editingDevice && originalChassisSlotCount > 1 && (
             <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5">
@@ -475,7 +498,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
                   className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600 shrink-0"
                 />
                 <span className="leading-relaxed">
-                  联动同步整框：修改设备别名、IP、用户名或密码时，自动同步更新原 IP{' '}
+                  联动同步整框：修改设备别名、IP、用户名、密码或机架位置时，自动同步更新原 IP{' '}
                   <span className="font-mono font-semibold text-blue-800">{editingDevice.ip}</span>{' '}
                   下全部 <span className="font-semibold">{originalChassisSlotCount}</span> 个槽位
                 </span>

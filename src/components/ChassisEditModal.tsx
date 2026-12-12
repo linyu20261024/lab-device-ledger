@@ -11,7 +11,13 @@ interface ChassisEditModalProps {
   onClose: () => void;
   onConfirmUpdate: (
     originalIp: string,
-    nextValues: { alias: string; ip: string; username: string; password: string }
+    nextValues: {
+      alias: string;
+      ip: string;
+      username: string;
+      password: string;
+      rackLocation: string;
+    }
   ) => void;
   onRemoveMemoryValue: (field: MemoryFieldKey, value: string) => void;
 }
@@ -29,6 +35,7 @@ export const ChassisEditModal: React.FC<ChassisEditModalProps> = ({
   const [ip, setIp] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rackLocation, setRackLocation] = useState('');
   const [confirmMerge, setConfirmMerge] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -48,11 +55,13 @@ export const ChassisEditModal: React.FC<ChassisEditModalProps> = ({
     const firstAlias = sourceRecords.find((d) => d.alias.trim())?.alias.trim() || '';
     const firstUser = sourceRecords.find((d) => d.username.trim())?.username.trim() || '';
     const firstPwd = sourceRecords.find((d) => d.password)?.password || '';
+    const firstRack = sourceRecords.find((d) => d.rackLocation?.trim())?.rackLocation?.trim() || '';
 
     setAlias(latest?.alias.trim() || firstAlias);
     setIp(targetIp.trim());
     setUsername(latest?.username.trim() || firstUser);
     setPassword(latest?.password || firstPwd);
+    setRackLocation(latest?.rackLocation?.trim() || firstRack);
   }, [isOpen, targetIp, sourceRecords]);
 
   const targetCollisionRecords = useMemo(() => {
@@ -85,6 +94,7 @@ export const ChassisEditModal: React.FC<ChassisEditModalProps> = ({
       ip: nextIp,
       username: username.trim(),
       password,
+      rackLocation: rackLocation.trim(),
     });
   };
 
@@ -196,6 +206,16 @@ export const ChassisEditModal: React.FC<ChassisEditModalProps> = ({
               mono
             />
           </div>
+
+          <SmartMemoryInput
+            id="chassis-edit-rack-location"
+            label="机架位置（机架/槽位，全框同步，选填）"
+            value={rackLocation}
+            onChange={setRackLocation}
+            suggestions={memory.rackLocation}
+            onRemoveMemory={(val) => onRemoveMemoryValue('rackLocation', val)}
+            placeholder="可先留空，后续补充（如 A03机柜-U12）"
+          />
 
           {hasIpCollision && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5 text-xs text-amber-900">

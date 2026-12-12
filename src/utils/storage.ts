@@ -17,6 +17,7 @@ const EMPTY_MEMORY: SmartMemoryStore = {
   ip: [],
   username: [],
   password: [],
+  rackLocation: [],
   slotId: [],
   moduleType: [],
   profiles: [],
@@ -61,6 +62,7 @@ export function loadMemory(): SmartMemoryStore {
       ip: Array.isArray(parsed.ip) ? parsed.ip : [],
       username: Array.isArray(parsed.username) ? parsed.username : [],
       password: Array.isArray(parsed.password) ? parsed.password : [],
+      rackLocation: Array.isArray(parsed.rackLocation) ? parsed.rackLocation : [],
       slotId: Array.isArray(parsed.slotId) ? parsed.slotId : [],
       moduleType: Array.isArray(parsed.moduleType) ? parsed.moduleType : [],
       profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
@@ -105,6 +107,7 @@ export function recordEntryToMemory(
     ip: upsertMemoryList(memory.ip, entry.ip, timestamp),
     username: upsertMemoryList(memory.username, entry.username, timestamp),
     password: upsertMemoryList(memory.password, entry.password, timestamp),
+    rackLocation: upsertMemoryList(memory.rackLocation, entry.rackLocation || '', timestamp),
     slotId: upsertMemoryList(memory.slotId, entry.slotId, timestamp),
     moduleType: upsertMemoryList(memory.moduleType, entry.moduleType, timestamp),
     profiles: [...memory.profiles],
@@ -121,6 +124,7 @@ export function recordEntryToMemory(
       alias,
       username: entry.username.trim(),
       password: entry.password,
+      rackLocation: (entry.rackLocation || '').trim(),
       count: existingIdx >= 0 ? next.profiles[existingIdx].count + 1 : 1,
       lastUsedAt: timestamp,
     };
@@ -182,6 +186,7 @@ export function syncMemoryFromDevices(
         ip: dev.ip,
         username: dev.username,
         password: dev.password,
+        rackLocation: dev.rackLocation || '',
         slotId: dev.slotId,
         moduleType: dev.moduleType,
         notes: dev.notes,
@@ -228,12 +233,14 @@ export function buildChassisLookupList(
     const firstAlias = sorted.find((d) => d.alias.trim())?.alias.trim() || '';
     const firstUser = sorted.find((d) => d.username.trim())?.username.trim() || '';
     const firstPwd = sorted.find((d) => d.password)?.password || '';
+    const firstRack = sorted.find((d) => d.rackLocation?.trim())?.rackLocation?.trim() || '';
 
     byIp.set(ip, {
       ip,
       alias: latest.alias.trim() || firstAlias,
       username: latest.username.trim() || firstUser,
       password: latest.password || firstPwd,
+      rackLocation: latest.rackLocation?.trim() || firstRack,
       slotCount: list.length,
       inLedger: true,
       lastUsedAt: latest.updatedAt || Date.now(),
@@ -250,6 +257,7 @@ export function buildChassisLookupList(
         alias: profile.alias.trim(),
         username: profile.username.trim(),
         password: profile.password,
+        rackLocation: (profile.rackLocation || '').trim(),
         slotCount: 0,
         inLedger: false,
         lastUsedAt: profile.lastUsedAt || 0,
@@ -272,6 +280,7 @@ export function applyChassisCommonUpdate(
     ip: string;
     username: string;
     password: string;
+    rackLocation?: string;
   }
 ): { nextDevices: DeviceRecord[]; updatedCount: number; mergedCount: number } {
   const now = Date.now();
@@ -280,6 +289,8 @@ export function applyChassisCommonUpdate(
   const nextAlias = nextValues.alias.trim();
   const nextUsername = nextValues.username.trim();
   const nextPassword = nextValues.password;
+  const hasRackUpdate = nextValues.rackLocation !== undefined;
+  const nextRackLocation = (nextValues.rackLocation ?? '').trim();
 
   if (origIp === newIp) {
     let updatedCount = 0;
@@ -291,6 +302,7 @@ export function applyChassisCommonUpdate(
         alias: nextAlias,
         username: nextUsername,
         password: nextPassword,
+        rackLocation: hasRackUpdate ? nextRackLocation : d.rackLocation || '',
         updatedAt: now,
       };
     });
@@ -337,6 +349,7 @@ export function applyChassisCommonUpdate(
         alias: nextAlias,
         username: nextUsername,
         password: nextPassword,
+        rackLocation: hasRackUpdate ? nextRackLocation : d.rackLocation || '',
         ...(upgrade || {}),
         updatedAt: now,
       });
@@ -353,6 +366,7 @@ export function applyChassisCommonUpdate(
         alias: nextAlias,
         username: nextUsername,
         password: nextPassword,
+        rackLocation: hasRackUpdate ? nextRackLocation : d.rackLocation || '',
         updatedAt: now,
       });
     } else {
@@ -371,6 +385,7 @@ export function replaceChassisMemoryProfile(
     ip: string;
     username: string;
     password: string;
+    rackLocation?: string;
   },
   timestamp = Date.now()
 ): SmartMemoryStore {
@@ -386,6 +401,7 @@ export function replaceChassisMemoryProfile(
       ip: nextValues.ip,
       username: nextValues.username,
       password: nextValues.password,
+      rackLocation: nextValues.rackLocation || '',
       slotId: '',
       moduleType: '',
     },

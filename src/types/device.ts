@@ -23,6 +23,7 @@ export type MemoryFieldKey =
   | 'ip'
   | 'username'
   | 'password'
+  | 'rackLocation'
   | 'slotId'
   | 'moduleType';
 
@@ -32,6 +33,7 @@ export interface DeviceRecord {
   ip: string;
   username: string;
   password: string;
+  rackLocation?: string;
   slotId: string;
   moduleType: string;
   notes?: string;
@@ -53,6 +55,7 @@ export interface DeviceProfilePreset {
   alias: string;
   username: string;
   password: string;
+  rackLocation?: string;
   count: number;
   lastUsedAt: number;
 }
@@ -62,6 +65,7 @@ export interface SmartMemoryStore {
   ip: MemoryItem[];
   username: MemoryItem[];
   password: MemoryItem[];
+  rackLocation: MemoryItem[];
   slotId: MemoryItem[];
   moduleType: MemoryItem[];
   profiles: DeviceProfilePreset[];
@@ -80,6 +84,7 @@ export interface ChassisLookupItem {
   alias: string;
   username: string;
   password: string;
+  rackLocation: string;
   slotCount: number;
   inLedger: boolean;
   lastUsedAt: number;

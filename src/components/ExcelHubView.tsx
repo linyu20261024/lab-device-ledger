@@ -367,6 +367,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
                   <th className="py-2.5 px-3 font-semibold text-slate-600">校验状态</th>
                   <th className="py-2.5 px-3 font-semibold text-slate-600">设备别名</th>
                   <th className="py-2.5 px-3 font-semibold text-slate-600">设备IP</th>
+                  <th className="py-2.5 px-3 font-semibold text-slate-600">机架位置</th>
                   <th className="py-2.5 px-3 font-semibold text-slate-600">槽位ID</th>
                   <th className="py-2.5 px-3 font-semibold text-slate-600">单板类型</th>
                   <th className="py-2.5 px-3 font-semibold text-slate-600">用户名</th>
@@ -409,6 +410,7 @@ export const ExcelHubView: React.FC<ExcelHubViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-slate-800">{row.data.alias || '-'}</td>
                       <td className="py-2.5 px-3 font-mono text-slate-900">{row.data.ip || '-'}</td>
+                      <td className="py-2.5 px-3 text-slate-700">{row.data.rackLocation || '-'}</td>
                       <td className="py-2.5 px-3 font-mono text-blue-700 font-medium whitespace-nowrap">
                         <span>{row.data.slotId || '-'}</span>
                         {row.slotRecoveredFromDate && (

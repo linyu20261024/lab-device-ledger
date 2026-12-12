@@ -22,6 +22,7 @@ const TEMPLATE_HEADERS = [
   '设备IP',
   '登录用户名',
   '登录密码',
+  '机架位置(机架/槽位)',
   '槽位ID',
   '单板类型(module-type)',
   '备注',
@@ -70,6 +71,7 @@ export function downloadExcelTemplate(): void {
       '192.168.10.11',
       'admin',
       'Lab@2026',
+      '',
       slot,
       presetSampleBoards[slot] || '',
       index === 0 ? '已预置全套17个槽位并锁定文本格式；新增IP可复制整组17行修改' : '',
@@ -82,15 +84,17 @@ export function downloadExcelTemplate(): void {
     { wch: 18 },
     { wch: 16 },
     { wch: 18 },
+    { wch: 22 },
     { wch: 12 },
     { wch: 24 },
     { wch: 46 },
   ];
 
-  // Lock Slot ID column (index 4) as Text ('@') down to row 300 so Excel won't convert "1-1" into Jan 1
-  applyTextColumnFormat(wsData, 4, 1, 300);
-  // Also lock Password column (index 3) as Text ('@') so numeric passwords keep leading zeros
+  // Lock Slot ID column (index 5) as Text ('@') down to row 300 so Excel won't convert "1-1" into Jan 1
+  applyTextColumnFormat(wsData, 5, 1, 300);
+  // Also lock Password column (index 3) and Rack Location (index 4) as Text ('@')
   applyTextColumnFormat(wsData, 3, 1, 300);
+  applyTextColumnFormat(wsData, 4, 1, 300);
 
   XLSX.utils.book_append_sheet(wb, wsData, '设备信息录入');
 
@@ -100,6 +104,7 @@ export function downloadExcelTemplate(): void {
     ['设备IP', '必填', '设备管理 IP 地址，如 192.168.10.11；每个 IP 建议配套一组预置槽位'],
     ['登录用户名', '建议填写', 'SSH / Telnet / 网管登录账号'],
     ['登录密码', '建议填写', '对应账号的登录密码（仅保存在本地浏览器，不上传网络）'],
+    ['机架位置(机架/槽位)', '选填', '记录设备所在物理机架及位置（如 A03机柜-U12），方便定位；可先留空后续补充'],
     ['槽位ID', '必填', '模板已锁定为文本格式；若在自建表格中被 Excel 自动转为 1月1日，导入时本工具也会自动还原为 1-1'],
     ['单板类型(module-type)', '建议填写', '单板型号标识，如 TN18LSC；未插板的预置槽位可留空，导入时可选择跳过或记为空槽位'],
     ['备注', '选填', '补充用途、端口连线或责任人信息'],
@@ -110,7 +115,7 @@ export function downloadExcelTemplate(): void {
 
   const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
   wsGuide['!cols'] = [{ wch: 24 }, { wch: 14 }, { wch: 72 }];
-  applyTextColumnFormat(wsGuide, 0, 10, 10 + PRESET_SLOT_IDS.length);
+  applyTextColumnFormat(wsGuide, 0, 11, 11 + PRESET_SLOT_IDS.length);
   XLSX.utils.book_append_sheet(wb, wsGuide, '填写说明与预置槽位');
 
   XLSX.writeFile(wb, '实验室设备录入模板.xlsx', { cellStyles: true });
@@ -128,6 +133,7 @@ export function exportDevicesToExcel(
       d.ip,
       d.username,
       d.password,
+      d.rackLocation || '',
       d.slotId,
       d.moduleType,
       d.notes || '',
@@ -141,12 +147,14 @@ export function exportDevicesToExcel(
     { wch: 18 },
     { wch: 16 },
     { wch: 18 },
+    { wch: 22 },
     { wch: 12 },
     { wch: 24 },
     { wch: 30 },
     { wch: 20 },
   ];
 
+  applyTextColumnFormat(ws, 5, 1, Math.max(rows.length + 20, 100));
   applyTextColumnFormat(ws, 4, 1, Math.max(rows.length + 20, 100));
   applyTextColumnFormat(ws, 3, 1, Math.max(rows.length + 20, 100));
 
@@ -172,6 +180,21 @@ function resolveFieldKey(header: string): keyof DeviceFormValues | null {
     { key: 'ip', aliases: ['设备ip', 'ip', 'ip地址', '管理ip', 'deviceip'] },
     { key: 'username', aliases: ['登录用户名', '用户名', '账号', 'username', 'user', 'login'] },
     { key: 'password', aliases: ['登录密码', '密码', '口令', 'password', 'pwd'] },
+    {
+      key: 'rackLocation',
+      aliases: [
+        '机架位置(机架/槽位)',
+        '机架位置（机架/槽位）',
+        '机架位置',
+        '机架及槽位',
+        '机架槽位',
+        '机柜位置',
+        '机架',
+        'racklocation',
+        'rack',
+        'location',
+      ],
+    },
     { key: 'slotId', aliases: ['槽位id', '槽位', 'slotid', 'slot'] },
     {
       key: 'moduleType',
@@ -361,6 +384,7 @@ export async function parseExcelFile(file: File): Promise<ExcelParseResult> {
       ip: '',
       username: '',
       password: '',
+      rackLocation: '',
       slotId: '',
       moduleType: '',
       notes: '',
@@ -383,6 +407,7 @@ export async function parseExcelFile(file: File): Promise<ExcelParseResult> {
       !data.ip &&
       !data.username &&
       !data.password &&
+      !data.rackLocation &&
       !data.slotId &&
       !data.moduleType &&
       !data.notes;

@@ -147,6 +147,26 @@ export default function App() {
     [devices]
   );
 
+  const aliasCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const dev of devices) {
+      const key = dev.alias.trim();
+      if (!key) continue;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [devices]);
+
+  const moduleTypeCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const dev of devices) {
+      const key = dev.moduleType.trim();
+      if (!key || key === '空槽位') continue;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [devices]);
+
   const availableSlotFilterOptions = useMemo(
     () => getAllKnownSlotIds(devices, memory),
     [devices, memory]
@@ -164,7 +184,8 @@ export default function App() {
       (item) =>
         item.ip.toLowerCase().includes(q) ||
         item.alias.toLowerCase().includes(q) ||
-        item.username.toLowerCase().includes(q)
+        item.username.toLowerCase().includes(q) ||
+        item.rackLocation.toLowerCase().includes(q)
     );
   }, [activeLedgerChassisList, ipPickerQuery]);
 
@@ -190,6 +211,7 @@ export default function App() {
           dev.alias,
           dev.ip,
           dev.username,
+          dev.rackLocation || '',
           dev.slotId,
           dev.moduleType,
           dev.notes || '',
@@ -271,6 +293,7 @@ export default function App() {
             ip: values.ip,
             username: values.username,
             password: values.password,
+            rackLocation: values.rackLocation || '',
           }
         );
         setDevices(nextDevices);
@@ -310,7 +333,13 @@ export default function App() {
 
   const handleSaveChassisCommon = (
     originalIp: string,
-    nextValues: { alias: string; ip: string; username: string; password: string }
+    nextValues: {
+      alias: string;
+      ip: string;
+      username: string;
+      password: string;
+      rackLocation: string;
+    }
   ) => {
     const { nextDevices, updatedCount, mergedCount } = applyChassisCommonUpdate(
       devices,
@@ -331,7 +360,13 @@ export default function App() {
   };
 
   const handleSaveBatch = (
-    chassisBase: { alias: string; ip: string; username: string; password: string },
+    chassisBase: {
+      alias: string;
+      ip: string;
+      username: string;
+      password: string;
+      rackLocation: string;
+    },
     slots: Array<{ slotId: string; moduleType: string; notes: string }>,
     includeEmptySlots: boolean
   ) => {
@@ -343,6 +378,7 @@ export default function App() {
         ip: chassisBase.ip,
         username: chassisBase.username,
         password: chassisBase.password,
+        rackLocation: chassisBase.rackLocation,
         slotId: s.slotId,
         moduleType: s.moduleType.trim() || '空槽位',
         notes: s.notes.trim(),
@@ -359,6 +395,7 @@ export default function App() {
               alias: chassisBase.alias,
               username: chassisBase.username,
               password: chassisBase.password,
+              rackLocation: chassisBase.rackLocation,
               updatedAt: now,
             }
           : d
@@ -474,6 +511,7 @@ export default function App() {
         ip: String(item.ip || ''),
         username: String(item.username || ''),
         password: String(item.password || ''),
+        rackLocation: item.rackLocation ? String(item.rackLocation) : '',
         slotId: String(item.slotId || ''),
         moduleType: String(item.moduleType || ''),
         notes: item.notes ? String(item.notes) : '',
@@ -586,7 +624,9 @@ export default function App() {
             <span aria-hidden="true">·</span>
             <span>{uniqueIps.length} 个设备 IP</span>
             <span aria-hidden="true">·</span>
-            <span>{uniqueModuleTypes.length} 类单板</span>
+            <span>
+              {uniqueModuleTypes.filter((m) => m !== '空槽位').length} 类单板
+            </span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 text-slate-500">
               <HardDrive className="w-3 h-3" />
@@ -639,7 +679,7 @@ export default function App() {
                   type="text"
                   value={filters.search}
                   onChange={(e) => setFilters((p) => ({ ...p, search: e.target.value }))}
-                  placeholder="快速检索：设备IP、设备别名、单板类型、槽位ID、用户名..."
+                  placeholder="快速检索：设备IP、设备别名、机架位置、单板类型、槽位ID、用户名..."
                   className="w-full min-h-[42px] sm:min-h-[40px] rounded-lg border border-slate-200 bg-slate-50/60 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
                 {filters.search && (
@@ -710,7 +750,9 @@ export default function App() {
                                   {item.ip}
                                 </div>
                                 <div className="text-[11px] text-slate-500 truncate">
-                                  {item.alias || '未命名设备'} · 账号 {item.username || '未设'}
+                                  {item.alias || '未命名设备'}
+                                  {item.rackLocation ? ` · ${item.rackLocation}` : ''} · 账号{' '}
+                                  {item.username || '未设'}
                                 </div>
                               </div>
                               <span className="text-[11px] font-medium text-blue-700 shrink-0 tabular-nums">
@@ -769,7 +811,7 @@ export default function App() {
                   <option value="">全部设备别名 ({uniqueAliases.length})</option>
                   {uniqueAliases.map((alias) => (
                     <option key={alias} value={alias}>
-                      {alias}
+                      {alias} ({aliasCounts.get(alias) ?? 0})
                     </option>
                   ))}
                 </select>
@@ -802,10 +844,12 @@ export default function App() {
                   onChange={(e) => setFilters((p) => ({ ...p, moduleType: e.target.value }))}
                   className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs sm:text-sm font-mono text-slate-800 focus:border-blue-600 focus:outline-none"
                 >
-                  <option value="">全部单板类型 ({uniqueModuleTypes.length})</option>
+                  <option value="">
+                    全部单板类型 ({uniqueModuleTypes.filter((m) => m !== '空槽位').length})
+                  </option>
                   {uniqueModuleTypes.map((mt) => (
                     <option key={mt} value={mt}>
-                      {mt}
+                      {mt === '空槽位' ? mt : `${mt} (${moduleTypeCounts.get(mt) ?? 0})`}
                     </option>
                   ))}
                 </select>
@@ -929,6 +973,7 @@ export default function App() {
                     ip: dev.ip,
                     username: dev.username,
                     password: dev.password,
+                    rackLocation: dev.rackLocation || '',
                   })
                 }
                 onDelete={(dev) => setDeleteTarget(dev)}
@@ -988,6 +1033,7 @@ export default function App() {
                     ip: field === 'ip' ? val : '',
                     username: field === 'username' ? val : '',
                     password: field === 'password' ? val : '',
+                    rackLocation: field === 'rackLocation' ? val : '',
                     slotId: field === 'slotId' ? val : '',
                     moduleType: field === 'moduleType' ? val : '',
                   },
