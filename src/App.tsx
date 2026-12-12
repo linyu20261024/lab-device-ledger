@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Database,
   Download,
@@ -13,9 +13,11 @@ import {
   RotateCcw,
   Search,
   Server,
+  ServerCog,
   Trash2,
   X,
 } from 'lucide-react';
+import { ChassisEditModal } from './components/ChassisEditModal';
 import { ChassisSlotView } from './components/ChassisSlotView';
 import { DeviceFormModal, ModalEntryMode } from './components/DeviceFormModal';
 import {
@@ -35,6 +37,8 @@ import {
 } from './types/device';
 import { downloadExcelTemplate, exportDevicesToExcel } from './utils/excel';
 import {
+  applyChassisCommonUpdate,
+  buildChassisLookupList,
   clearMemoryField,
   generateId,
   getAllKnownSlotIds,
@@ -43,6 +47,7 @@ import {
   recordEntryToMemory,
   removeMemoryValue,
   removeProfilePreset,
+  replaceChassisMemoryProfile,
   SAMPLE_DEVICE_RECORDS,
   saveDevices,
   saveMemory,
@@ -72,6 +77,11 @@ export default function App() {
   const [editingDevice, setEditingDevice] = useState<DeviceRecord | null>(null);
   const [formPrefill, setFormPrefill] = useState<Partial<DeviceFormValues> | null>(null);
 
+  const [chassisEditIp, setChassisEditIp] = useState<string | null>(null);
+  const [isIpPickerOpen, setIsIpPickerOpen] = useState(false);
+  const [ipPickerQuery, setIpPickerQuery] = useState('');
+  const ipPickerRef = useRef<HTMLDivElement>(null);
+
   const [deleteTarget, setDeleteTarget] = useState<DeviceRecord | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -92,6 +102,17 @@ export default function App() {
     const timer = window.setTimeout(() => setToastMessage(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    if (!isIpPickerOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (ipPickerRef.current && !ipPickerRef.current.contains(e.target as Node)) {
+        setIsIpPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isIpPickerOpen]);
 
   const handleCopyText = async (text: string, label: string) => {
     try {
@@ -130,6 +151,22 @@ export default function App() {
     () => getAllKnownSlotIds(devices, memory),
     [devices, memory]
   );
+
+  const activeLedgerChassisList = useMemo(
+    () => buildChassisLookupList(devices, memory).filter((item) => item.inLedger),
+    [devices, memory]
+  );
+
+  const filteredIpPickerList = useMemo(() => {
+    const q = ipPickerQuery.trim().toLowerCase();
+    if (!q) return activeLedgerChassisList;
+    return activeLedgerChassisList.filter(
+      (item) =>
+        item.ip.toLowerCase().includes(q) ||
+        item.alias.toLowerCase().includes(q) ||
+        item.username.toLowerCase().includes(q)
+    );
+  }, [activeLedgerChassisList, ipPickerQuery]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -203,13 +240,57 @@ export default function App() {
     setIsFormOpen(true);
   };
 
-  const handleSaveDevice = (values: DeviceFormValues, editingId?: string) => {
+  const handleSaveDevice = (
+    values: DeviceFormValues,
+    editingId?: string,
+    syncChassis = false
+  ) => {
     const now = Date.now();
     if (editingId) {
-      setDevices((prev) =>
-        prev.map((d) => (d.id === editingId ? { ...d, ...values, updatedAt: now } : d))
-      );
-      showToast('设备记录已更新，并已同步输入记忆');
+      const original = devices.find((d) => d.id === editingId);
+
+      if (syncChassis && original) {
+        const originalIp = original.ip.trim();
+        // Update the edited row's slot-specific fields first while preserving original IP for atomic chassis sync
+        const withSlotUpdated = devices.map((d) =>
+          d.id === editingId
+            ? {
+                ...d,
+                slotId: values.slotId,
+                moduleType: values.moduleType,
+                notes: values.notes,
+                updatedAt: now,
+              }
+            : d
+        );
+        const { nextDevices, updatedCount } = applyChassisCommonUpdate(
+          withSlotUpdated,
+          originalIp,
+          {
+            alias: values.alias,
+            ip: values.ip,
+            username: values.username,
+            password: values.password,
+          }
+        );
+        setDevices(nextDevices);
+        setMemory((prev) =>
+          replaceChassisMemoryProfile(
+            recordEntryToMemory(prev, values, now),
+            originalIp,
+            values,
+            now
+          )
+        );
+        showToast(`已更新记录，并同步整框共 ${Math.max(1, updatedCount)} 个槽位`);
+      } else {
+        const updatedSingleList = devices.map((d) =>
+          d.id === editingId ? { ...d, ...values, updatedAt: now } : d
+        );
+        setDevices(updatedSingleList);
+        setMemory((prev) => recordEntryToMemory(prev, values, now));
+        showToast('设备记录已更新，并已同步输入记忆');
+      }
     } else {
       const newRecord: DeviceRecord = {
         id: generateId(),
@@ -218,13 +299,35 @@ export default function App() {
         updatedAt: now,
       };
       setDevices((prev) => [newRecord, ...prev]);
+      setMemory((prev) => recordEntryToMemory(prev, values, now));
       showToast('已保存设备记录至本地，并更新输入记忆');
     }
 
-    setMemory((prev) => recordEntryToMemory(prev, values, now));
     setIsFormOpen(false);
     setEditingDevice(null);
     setFormPrefill(null);
+  };
+
+  const handleSaveChassisCommon = (
+    originalIp: string,
+    nextValues: { alias: string; ip: string; username: string; password: string }
+  ) => {
+    const { nextDevices, updatedCount, mergedCount } = applyChassisCommonUpdate(
+      devices,
+      originalIp,
+      nextValues
+    );
+    setDevices(nextDevices);
+    setMemory((prev) => replaceChassisMemoryProfile(prev, originalIp, nextValues));
+    setChassisEditIp(null);
+
+    if (mergedCount > 0) {
+      showToast(
+        `已同步并合并至 ${nextValues.ip}（共更新 ${updatedCount} 条槽位，合并 ${mergedCount} 个同槽位）`
+      );
+    } else {
+      showToast(`已一次同步更新 ${nextValues.ip} 下共 ${updatedCount} 条槽位信息`);
+    }
   };
 
   const handleSaveBatch = (
@@ -249,7 +352,17 @@ export default function App() {
     let updated = 0;
 
     setDevices((prev) => {
-      const next = [...prev];
+      const next = prev.map((d) =>
+        d.ip.trim() === chassisBase.ip.trim()
+          ? {
+              ...d,
+              alias: chassisBase.alias,
+              username: chassisBase.username,
+              password: chassisBase.password,
+              updatedAt: now,
+            }
+          : d
+      );
       for (const row of targetSlots) {
         const matchIdx = next.findIndex(
           (d) => d.ip.trim() === row.ip.trim() && d.slotId.trim() === row.slotId.trim()
@@ -286,7 +399,7 @@ export default function App() {
           now
         );
       }
-      return nextMem;
+      return replaceChassisMemoryProfile(nextMem, chassisBase.ip, chassisBase, now);
     });
 
     showToast(`整机框保存成功：新增 ${added} 槽位，更新 ${updated} 槽位`);
@@ -519,8 +632,8 @@ export default function App() {
             aria-label="设备筛选工具栏"
             className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 space-y-3"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="relative flex-1">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -540,6 +653,77 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              {/* Toolbar Entry 1: Quick IP Picker to Edit Whole Chassis */}
+              {activeLedgerChassisList.length > 0 && (
+                <div ref={ipPickerRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsIpPickerOpen((prev) => !prev);
+                      setIpPickerQuery('');
+                    }}
+                    className={`min-h-[42px] sm:min-h-[40px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      isIpPickerOpen
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ServerCog className="w-4 h-4 text-blue-700" />
+                    <span>按 IP 改整框</span>
+                  </button>
+
+                  {isIpPickerOpen && (
+                    <div className="absolute right-0 mt-1.5 z-40 w-[min(90vw,340px)] rounded-xl border border-slate-200 bg-white shadow-xl p-2.5 space-y-2">
+                      <div className="text-[11px] font-semibold text-slate-600 px-1">
+                        选择设备 IP，一次性修改该框别名/IP/账号密码
+                      </div>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={ipPickerQuery}
+                          onChange={(e) => setIpPickerQuery(e.target.value)}
+                          placeholder="输入 IP 片段或别名查找..."
+                          autoFocus
+                          className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                        />
+                      </div>
+                      <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-100">
+                        {filteredIpPickerList.length === 0 ? (
+                          <div className="py-4 text-center text-xs text-slate-400">
+                            未匹配到对应设备 IP
+                          </div>
+                        ) : (
+                          filteredIpPickerList.map((item) => (
+                            <button
+                              key={item.ip}
+                              type="button"
+                              onClick={() => {
+                                setIsIpPickerOpen(false);
+                                setChassisEditIp(item.ip);
+                              }}
+                              className="w-full min-h-[44px] px-3 py-2 text-left hover:bg-blue-50/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                                  {item.ip}
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  {item.alias || '未命名设备'} · 账号 {item.username || '未设'}
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-medium text-blue-700 shrink-0 tabular-nums">
+                                {item.slotCount} 槽位 →
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Mobile Filter Toggle Button */}
               <button
@@ -738,6 +922,7 @@ export default function App() {
                 sortDirection={sortDirection}
                 onSort={handleSort}
                 onEdit={handleOpenEditModal}
+                onEditChassis={(ip) => setChassisEditIp(ip)}
                 onCloneSlot={(dev) =>
                   handleOpenAddModal({
                     alias: dev.alias,
@@ -757,6 +942,7 @@ export default function App() {
           <ChassisSlotView
             devices={filteredDevices}
             onEditDevice={handleOpenEditModal}
+            onEditChassis={(ip) => setChassisEditIp(ip)}
             onAddSlotOnChassis={(prefill) => handleOpenAddModal(prefill, 'single')}
             onBatchEditChassis={(prefill) => handleOpenAddModal(prefill, 'batch')}
             onCopyText={handleCopyText}
@@ -885,6 +1071,19 @@ export default function App() {
           setEditingDevice(target);
           setFormPrefill(null);
         }}
+        onRemoveMemoryValue={(field: MemoryFieldKey, val: string) => {
+          setMemory((prev) => removeMemoryValue(prev, field, val));
+        }}
+      />
+
+      {/* Whole-Chassis Common Fields Edit Modal */}
+      <ChassisEditModal
+        isOpen={chassisEditIp !== null}
+        targetIp={chassisEditIp}
+        devices={devices}
+        memory={memory}
+        onClose={() => setChassisEditIp(null)}
+        onConfirmUpdate={handleSaveChassisCommon}
         onRemoveMemoryValue={(field: MemoryFieldKey, val: string) => {
           setMemory((prev) => removeMemoryValue(prev, field, val));
         }}

@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, History, Info, Layers, Sparkles, X } from 'lucide-react';
 import {
+  AlertTriangle,
+  Check,
+  History,
+  Info,
+  Layers,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  ChassisLookupItem,
   DeviceFormValues,
-  DeviceProfilePreset,
   DeviceRecord,
   MemoryFieldKey,
   PRESET_SLOT_IDS,
   SmartMemoryStore,
 } from '../types/device';
+import { buildChassisLookupList } from '../utils/storage';
 import { SmartMemoryInput } from './SmartMemoryInput';
 
 export type ModalEntryMode = 'single' | 'batch';
@@ -26,7 +36,7 @@ interface DeviceFormModalProps {
   existingDevices: DeviceRecord[];
   memory: SmartMemoryStore;
   onClose: () => void;
-  onSave: (values: DeviceFormValues, editingId?: string) => void;
+  onSave: (values: DeviceFormValues, editingId?: string, syncChassis?: boolean) => void;
   onSaveBatch: (
     chassisBase: { alias: string; ip: string; username: string; password: string },
     slots: BatchSlotDraft[],
@@ -71,6 +81,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   const [form, setForm] = useState<DeviceFormValues>(DEFAULT_FORM);
   const [batchSlots, setBatchSlots] = useState<BatchSlotDraft[]>(() => createEmptyBatchSlots());
   const [includeEmptySlots, setIncludeEmptySlots] = useState<boolean>(true);
+  const [presetSearch, setPresetSearch] = useState<string>('');
+  const [syncChassisOnEdit, setSyncChassisOnEdit] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   const populateBatchFromIp = (ipVal: string) => {
@@ -102,6 +114,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
+    setPresetSearch('');
+    setSyncChassisOnEdit(true);
     if (editingDevice) {
       setEntryMode('single');
       setForm({
@@ -143,7 +157,29 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     return sameIpRecords.find((d) => d.slotId.trim() === trimmedSlot) || null;
   }, [sameIpRecords, form.slotId]);
 
-  const applyProfilePreset = (preset: DeviceProfilePreset) => {
+  const chassisLookupList = useMemo(
+    () => buildChassisLookupList(existingDevices, memory),
+    [existingDevices, memory]
+  );
+
+  const filteredLookupList = useMemo(() => {
+    const q = presetSearch.trim().toLowerCase();
+    if (!q) return chassisLookupList;
+    return chassisLookupList.filter(
+      (item) =>
+        item.ip.toLowerCase().includes(q) ||
+        item.alias.toLowerCase().includes(q) ||
+        item.username.toLowerCase().includes(q)
+    );
+  }, [chassisLookupList, presetSearch]);
+
+  const originalChassisSlotCount = useMemo(() => {
+    if (!editingDevice) return 0;
+    const origIp = editingDevice.ip.trim();
+    return existingDevices.filter((d) => d.ip.trim() === origIp).length;
+  }, [editingDevice, existingDevices]);
+
+  const applyChassisPreset = (preset: ChassisLookupItem) => {
     setForm((prev) => ({
       ...prev,
       alias: preset.alias || prev.alias,
@@ -213,7 +249,8 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
         moduleType,
         notes: form.notes?.trim() || '',
       },
-      editingDevice?.id
+      editingDevice?.id,
+      editingDevice ? syncChassisOnEdit : false
     );
   };
 
@@ -303,37 +340,76 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-5"
         >
-          {/* Quick-fill from remembered device profiles */}
-          {!editingDevice && memory.profiles.length > 0 && (
+          {/* Searchable Historical Device Lookup Panel */}
+          {!editingDevice && chassisLookupList.length > 0 && (
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                   <History className="w-3.5 h-3.5 text-blue-700" />
-                  <span>历史设备一键带入（自动填充别名 / IP / 账号 / 密码）</span>
+                  <span>历史设备一键带入（按 IP 查找后点击选择，共 {chassisLookupList.length} 台）</span>
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {memory.profiles.slice(0, 6).map((preset) => {
-                  const isActive = form.ip.trim() === preset.ip && form.alias.trim() === preset.alias;
-                  return (
-                    <button
-                      key={preset.key}
-                      type="button"
-                      onClick={() => applyProfilePreset(preset)}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
-                        isActive
-                          ? 'border-blue-600 bg-blue-50 text-blue-900 font-medium'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-slate-900'
-                      }`}
-                    >
-                      <span className="font-mono font-medium">{preset.ip}</span>
-                      {preset.alias && (
-                        <span className="ml-1.5 text-slate-500">· {preset.alias}</span>
-                      )}
-                    </button>
-                  );
-                })}
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={presetSearch}
+                  onChange={(e) => setPresetSearch(e.target.value)}
+                  placeholder="输入 IP 片段或设备别名筛选，如 10.11..."
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-lg border border-slate-200 bg-white pl-8 pr-8 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                />
+                {presetSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPresetSearch('')}
+                    aria-label="清空历史设备筛选"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
+
+              {filteredLookupList.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2 text-center">
+                  未找到匹配「{presetSearch}」的历史设备，可直接下方手动录入新 IP。
+                </p>
+              ) : (
+                <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                  {filteredLookupList.map((preset) => {
+                    const isSelected = form.ip.trim() === preset.ip;
+                    return (
+                      <button
+                        key={preset.ip}
+                        type="button"
+                        onClick={() => applyChassisPreset(preset)}
+                        className={`w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50/80 text-blue-950'
+                            : 'hover:bg-slate-50 text-slate-800'
+                        }`}
+                      >
+                        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-mono text-xs sm:text-sm font-semibold text-slate-900 tabular-nums">
+                            {preset.ip}
+                          </span>
+                          <span className="text-xs text-slate-600 truncate max-w-[180px]">
+                            {preset.alias || '未命名设备'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 text-[11px] text-slate-500 tabular-nums">
+                          <span>
+                            账号 {preset.username || '未设'} ·{' '}
+                            {preset.inLedger ? `台账 ${preset.slotCount}槽位` : '历史记忆'}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-blue-700" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -387,6 +463,25 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
               mono
             />
           </div>
+
+          {/* Whole-chassis auto-sync toggle when editing an existing slot on a multi-slot IP */}
+          {editingDevice && originalChassisSlotCount > 1 && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5">
+              <label className="flex items-start sm:items-center gap-2.5 text-xs text-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={syncChassisOnEdit}
+                  onChange={(e) => setSyncChassisOnEdit(e.target.checked)}
+                  className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600 shrink-0"
+                />
+                <span className="leading-relaxed">
+                  联动同步整框：修改设备别名、IP、用户名或密码时，自动同步更新原 IP{' '}
+                  <span className="font-mono font-semibold text-blue-800">{editingDevice.ip}</span>{' '}
+                  下全部 <span className="font-semibold">{originalChassisSlotCount}</span> 个槽位
+                </span>
+              </label>
+            </div>
+          )}
 
           {/* Single-Slot Entry Body */}
           {entryMode === 'single' && (

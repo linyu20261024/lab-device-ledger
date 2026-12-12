@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Pencil,
+  ServerCog,
   Trash2,
 } from 'lucide-react';
 import { DeviceRecord } from '../types/device';
@@ -20,6 +21,7 @@ interface DeviceTableAndCardsProps {
   sortDirection: SortDirection;
   onSort: (field: SortField) => void;
   onEdit: (device: DeviceRecord) => void;
+  onEditChassis: (ip: string) => void;
   onCloneSlot: (device: DeviceRecord) => void;
   onDelete: (device: DeviceRecord) => void;
   onCopyText: (text: string, label: string) => void;
@@ -31,6 +33,7 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
   sortDirection,
   onSort,
   onEdit,
+  onEditChassis,
   onCloneSlot,
   onDelete,
   onCopyText,
@@ -209,6 +212,14 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                       <div className="inline-flex items-center justify-end gap-1">
                         <button
                           type="button"
+                          onClick={() => onEditChassis(device.ip)}
+                          title="按该IP一次修改整框别名/IP/账号密码"
+                          className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <ServerCog className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onCloneSlot(device)}
                           title="沿用该设备IP与凭据新增槽位"
                           className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -218,7 +229,7 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                         <button
                           type="button"
                           onClick={() => onEdit(device)}
-                          title="编辑记录"
+                          title="编辑当前槽位记录"
                           className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                         >
                           <Pencil className="w-4 h-4" />
@@ -327,11 +338,19 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                 <p className="text-xs text-slate-500 leading-relaxed">{device.notes}</p>
               )}
 
-              <div className="pt-2 border-t border-slate-100 grid grid-cols-3 gap-2">
+              <div className="pt-2 border-t border-slate-100 grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onEditChassis(device.ip)}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl bg-blue-50/70 text-xs font-medium text-blue-800 hover:bg-blue-100 active:scale-[0.98]"
+                >
+                  <ServerCog className="w-3.5 h-3.5" />
+                  <span>改整框</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onCloneSlot(device)}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 active:scale-[0.98]"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 active:scale-[0.98]"
                 >
                   <CopyPlus className="w-3.5 h-3.5" />
                   <span>加槽位</span>
@@ -339,7 +358,7 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                 <button
                   type="button"
                   onClick={() => onEdit(device)}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 active:scale-[0.98]"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 active:scale-[0.98]"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>编辑</span>
@@ -347,7 +366,7 @@ export const DeviceTableAndCards: React.FC<DeviceTableAndCardsProps> = ({
                 <button
                   type="button"
                   onClick={() => onDelete(device)}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 text-xs font-medium text-red-600 hover:bg-red-50 active:scale-[0.98]"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl bg-slate-50 text-xs font-medium text-red-600 hover:bg-red-50 active:scale-[0.98]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>删除</span>

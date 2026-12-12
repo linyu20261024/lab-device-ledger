@@ -1,4 +1,5 @@
 import {
+  ChassisLookupItem,
   DeviceFormValues,
   DeviceProfilePreset,
   DeviceRecord,
@@ -203,6 +204,193 @@ export function getAllKnownSlotIds(
     if (dev.slotId.trim()) set.add(dev.slotId.trim());
   }
   return Array.from(set);
+}
+
+export function buildChassisLookupList(
+  devices: DeviceRecord[],
+  memory: SmartMemoryStore
+): ChassisLookupItem[] {
+  const byIp = new Map<string, ChassisLookupItem>();
+
+  // 1. Live ledger records grouped by IP take highest priority for latest credentials/alias
+  const grouped = new Map<string, DeviceRecord[]>();
+  for (const dev of devices) {
+    const ip = dev.ip.trim();
+    if (!ip) continue;
+    const list = grouped.get(ip) || [];
+    list.push(dev);
+    grouped.set(ip, list);
+  }
+
+  for (const [ip, list] of grouped.entries()) {
+    const sorted = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+    const latest = sorted[0];
+    const firstAlias = sorted.find((d) => d.alias.trim())?.alias.trim() || '';
+    const firstUser = sorted.find((d) => d.username.trim())?.username.trim() || '';
+    const firstPwd = sorted.find((d) => d.password)?.password || '';
+
+    byIp.set(ip, {
+      ip,
+      alias: latest.alias.trim() || firstAlias,
+      username: latest.username.trim() || firstUser,
+      password: latest.password || firstPwd,
+      slotCount: list.length,
+      inLedger: true,
+      lastUsedAt: latest.updatedAt || Date.now(),
+    });
+  }
+
+  // 2. Merge historical memory profiles for IPs not currently in the active ledger
+  for (const profile of memory.profiles) {
+    const ip = profile.ip.trim();
+    if (!ip) continue;
+    if (!byIp.has(ip)) {
+      byIp.set(ip, {
+        ip,
+        alias: profile.alias.trim(),
+        username: profile.username.trim(),
+        password: profile.password,
+        slotCount: 0,
+        inLedger: false,
+        lastUsedAt: profile.lastUsedAt || 0,
+      });
+    }
+  }
+
+  return Array.from(byIp.values()).sort((a, b) => {
+    if (a.inLedger !== b.inLedger) return a.inLedger ? -1 : 1;
+    if (b.lastUsedAt !== a.lastUsedAt) return b.lastUsedAt - a.lastUsedAt;
+    return a.ip.localeCompare(b.ip, undefined, { numeric: true });
+  });
+}
+
+export function applyChassisCommonUpdate(
+  devices: DeviceRecord[],
+  originalIp: string,
+  nextValues: {
+    alias: string;
+    ip: string;
+    username: string;
+    password: string;
+  }
+): { nextDevices: DeviceRecord[]; updatedCount: number; mergedCount: number } {
+  const now = Date.now();
+  const origIp = originalIp.trim();
+  const newIp = nextValues.ip.trim();
+  const nextAlias = nextValues.alias.trim();
+  const nextUsername = nextValues.username.trim();
+  const nextPassword = nextValues.password;
+
+  if (origIp === newIp) {
+    let updatedCount = 0;
+    const nextDevices = devices.map((d) => {
+      if (d.ip.trim() !== origIp) return d;
+      updatedCount++;
+      return {
+        ...d,
+        alias: nextAlias,
+        username: nextUsername,
+        password: nextPassword,
+        updatedAt: now,
+      };
+    });
+    return { nextDevices, updatedCount, mergedCount: 0 };
+  }
+
+  // Changing IP: handle merge cleanly if target IP already has slots
+  const targetSlotMap = new Map<string, DeviceRecord>();
+  for (const d of devices) {
+    if (d.ip.trim() === newIp) {
+      targetSlotMap.set(d.slotId.trim(), d);
+    }
+  }
+
+  let updatedCount = 0;
+  let mergedCount = 0;
+  const result: DeviceRecord[] = [];
+  const upgradedTargetSlots = new Map<string, Partial<DeviceRecord>>();
+
+  // Pre-scan source records for slots that also exist on target
+  for (const d of devices) {
+    if (d.ip.trim() !== origIp) continue;
+    const slotKey = d.slotId.trim();
+    const existingTarget = targetSlotMap.get(slotKey);
+    if (existingTarget) {
+      mergedCount++;
+      // Prefer non-empty board over '空槽位'
+      if (existingTarget.moduleType === '空槽位' && d.moduleType !== '空槽位') {
+        upgradedTargetSlots.set(existingTarget.id, {
+          moduleType: d.moduleType,
+          notes: d.notes || existingTarget.notes,
+        });
+      }
+    }
+  }
+
+  for (const d of devices) {
+    const dIp = d.ip.trim();
+    if (dIp === newIp) {
+      updatedCount++;
+      const upgrade = upgradedTargetSlots.get(d.id);
+      result.push({
+        ...d,
+        alias: nextAlias,
+        username: nextUsername,
+        password: nextPassword,
+        ...(upgrade || {}),
+        updatedAt: now,
+      });
+    } else if (dIp === origIp) {
+      const slotKey = d.slotId.trim();
+      if (targetSlotMap.has(slotKey)) {
+        // Merged into target slot above; drop duplicate
+        continue;
+      }
+      updatedCount++;
+      result.push({
+        ...d,
+        ip: newIp,
+        alias: nextAlias,
+        username: nextUsername,
+        password: nextPassword,
+        updatedAt: now,
+      });
+    } else {
+      result.push(d);
+    }
+  }
+
+  return { nextDevices: result, updatedCount, mergedCount };
+}
+
+export function replaceChassisMemoryProfile(
+  memory: SmartMemoryStore,
+  originalIp: string,
+  nextValues: {
+    alias: string;
+    ip: string;
+    username: string;
+    password: string;
+  },
+  timestamp = Date.now()
+): SmartMemoryStore {
+  const origIp = originalIp.trim();
+  const filteredProfiles = memory.profiles.filter((p) => p.ip.trim() !== origIp);
+  return recordEntryToMemory(
+    {
+      ...memory,
+      profiles: filteredProfiles,
+    },
+    {
+      alias: nextValues.alias,
+      ip: nextValues.ip,
+      username: nextValues.username,
+      password: nextValues.password,
+      slotId: '',
+      moduleType: '',
+    },
+    timestamp
+  );
 }
 
 export const SAMPLE_DEVICE_RECORDS: DeviceFormValues[] = [

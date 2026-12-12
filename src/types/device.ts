@@ -75,4 +75,14 @@ export interface DeviceFilters {
   slotId: string;
 }
 
+export interface ChassisLookupItem {
+  ip: string;
+  alias: string;
+  username: string;
+  password: string;
+  slotCount: number;
+  inLedger: boolean;
+  lastUsedAt: number;
+}
+
 export type WorkspaceTab = 'table' | 'chassis' | 'excel' | 'memory';
