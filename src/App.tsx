@@ -985,7 +985,11 @@ export default function App() {
 
         {activeTab === 'chassis' && (
           <ChassisSlotView
-            devices={filteredDevices}
+            allDevices={devices}
+            filteredDevices={filteredDevices}
+            hasExplicitSlotOrModuleFilter={Boolean(filters.moduleType || filters.slotId)}
+            hasAnyFilter={hasAnyFilter}
+            onResetFilters={() => setFilters(INITIAL_FILTERS)}
             onEditDevice={handleOpenEditModal}
             onEditChassis={(ip) => setChassisEditIp(ip)}
             onAddSlotOnChassis={(prefill) => handleOpenAddModal(prefill, 'single')}
